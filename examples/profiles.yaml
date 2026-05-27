@@ -1,0 +1,52 @@
+prometheus:
+  base_url: "http://localhost:9090"
+  timeout: "10s"
+
+scope:
+  service: "llm-gateway"
+  env: "prod"
+
+window:
+  range: "1h"
+  step: "1m"
+
+compression:
+  strategy: metric_snapshot
+  token_budget: 4000
+
+profile: llm_service
+
+profiles:
+  llm_service:
+    description: "LLM gateway service metrics"
+    labels:
+      service_label: "service"
+      env_label: "env"
+    queries:
+      latency:
+        - name: first_token_p95_ms
+          promql: 'histogram_quantile(0.95, sum(rate(llm_first_token_latency_seconds_bucket{service="$service"}[5m])) by (le)) * 1000'
+          unit: ms
+          importance: high
+        - name: total_latency_p95_ms
+          promql: 'histogram_quantile(0.95, sum(rate(llm_request_duration_seconds_bucket{service="$service"}[5m])) by (le)) * 1000'
+          unit: ms
+          importance: high
+      reliability:
+        - name: error_rate_pct
+          promql: 'sum(rate(llm_requests_total{service="$service",status="error"}[5m])) / sum(rate(llm_requests_total{service="$service"}[5m])) * 100'
+          unit: percent
+          importance: high
+        - name: timeout_rate_pct
+          promql: 'sum(rate(llm_requests_total{service="$service",error_code="timeout"}[5m])) / sum(rate(llm_requests_total{service="$service"}[5m])) * 100'
+          unit: percent
+          importance: high
+      cost:
+        - name: tokens_per_min
+          promql: 'sum(rate(llm_tokens_total{service="$service"}[1m])) * 60'
+          unit: tokens_per_min
+          importance: medium
+        - name: estimated_cost_per_hour_usd
+          promql: 'sum(rate(llm_cost_usd_total{service="$service"}[5m])) * 3600'
+          unit: usd_per_hour
+          importance: medium

@@ -1,0 +1,52 @@
+prometheus:
+  base_url: "http://localhost:9090"
+  timeout: "10s"
+
+scope:
+  service: "llm-gateway"
+  env: "prod"
+
+window:
+  range: "1h"
+  step: "1m"
+
+compression:
+  strategy: metric_snapshot
+  token_budget: 4000
+
+anomaly_rules:
+  z_score_threshold: 3.0
+  change_pct_threshold: 50
+  min_duration_points: 3
+
+queries:
+  - name: latency_p95_ms
+    promql: 'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service="$service"}[5m])) by (le)) * 1000'
+    unit: ms
+    group: latency
+    importance: high
+    interpretation_hint: "High p95 latency indicates degraded user experience."
+  - name: error_rate_pct
+    promql: 'sum(rate(http_requests_total{service="$service",status=~"5.."}[5m])) / sum(rate(http_requests_total{service="$service"}[5m])) * 100'
+    unit: percent
+    group: reliability
+    importance: high
+    interpretation_hint: "High error rate indicates failing user requests."
+  - name: timeout_rate_pct
+    promql: 'sum(rate(http_requests_total{service="$service",error_code="timeout"}[5m])) / sum(rate(http_requests_total{service="$service"}[5m])) * 100'
+    unit: percent
+    group: reliability
+    importance: high
+    interpretation_hint: "Timeout rate often correlates with upstream slowness."
+  - name: rpm
+    promql: 'sum(rate(http_requests_total{service="$service"}[1m])) * 60'
+    unit: rpm
+    group: traffic
+    importance: medium
+    interpretation_hint: "Traffic stability helps rule in or rule out load-driven incidents."
+
+recommended_next_queries:
+  - name: "provider latency by route"
+    promql: 'histogram_quantile(0.95, sum(rate(llm_provider_latency_seconds_bucket{service="$service"}[5m])) by (provider, model, route, le))'
+  - name: "error rate by provider"
+    promql: 'sum(rate(llm_requests_total{service="$service",status="error"}[5m])) by (provider, error_code)'
