@@ -1,6 +1,10 @@
 prometheus:
   base_url: "http://localhost:9090"
   timeout: "10s"
+  # auth:
+  #   bearer_token: "${PROM_TOKEN}"
+  #   # or: basic: {username: "alice", password: "${PROM_PASSWORD}"}
+  #   # headers: {X-Scope-OrgID: "tenant-a"}
 
 scope:
   service: "llm-gateway"

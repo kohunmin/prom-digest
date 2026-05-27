@@ -43,6 +43,43 @@ scope:
 sum(rate(http_requests_total{service="$service"}[1m]))
 ```
 
+## Authentication
+
+When Prometheus sits behind an auth proxy or gateway, configure credentials under
+`prometheus.auth`. Secrets support `${ENV_VAR}` expansion so tokens never need to live
+in the config file.
+
+Bearer token:
+
+```yaml
+prometheus:
+  base_url: "https://prometheus.internal"
+  auth:
+    bearer_token: "${PROM_TOKEN}"
+```
+
+Basic auth:
+
+```yaml
+prometheus:
+  auth:
+    basic:
+      username: "alice"
+      password: "${PROM_PASSWORD}"
+```
+
+Arbitrary headers (e.g. Cortex/Mimir multi-tenancy):
+
+```yaml
+prometheus:
+  auth:
+    headers:
+      X-Scope-OrgID: "tenant-a"
+```
+
+`bearer_token` and `basic` are mutually exclusive. `headers` can be combined with either.
+A referenced environment variable that is unset raises a config error at load time.
+
 ## Profiles
 
 Profiles group reusable query sets:

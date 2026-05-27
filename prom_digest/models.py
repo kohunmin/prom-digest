@@ -40,6 +40,7 @@ class RuntimeConfig:
     window: str
     step: str
     queries: list[QuerySpec]
+    prometheus_headers: dict[str, str] = field(default_factory=dict)
     anomaly_rules: dict[str, Any] = field(default_factory=dict)
     recommended_next_queries: list[dict[str, str]] = field(default_factory=list)
     compression_strategy: str = "metric_snapshot"

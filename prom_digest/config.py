@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import os
+import re
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -27,6 +30,7 @@ def parse_config(raw: dict[str, Any]) -> RuntimeConfig:
 
     base_url = str(prometheus.get("base_url") or raw.get("prom_url") or "http://localhost:9090")
     timeout_seconds = parse_duration_seconds(prometheus.get("timeout", "10s"))
+    prometheus_headers = _build_auth_headers(prometheus.get("auth"))
     range_value = str(window.get("range") or raw.get("window") or "1h")
     step_value = str(window.get("step") or raw.get("step") or "1m")
 
@@ -38,6 +42,7 @@ def parse_config(raw: dict[str, Any]) -> RuntimeConfig:
     return RuntimeConfig(
         prometheus_base_url=base_url.rstrip("/"),
         timeout_seconds=timeout_seconds,
+        prometheus_headers=prometheus_headers,
         scope=scope,
         window=range_value,
         step=step_value,
@@ -70,6 +75,66 @@ def _apply_overrides(raw: dict[str, Any], overrides: dict[str, Any]) -> None:
             compression["token_budget"] = overrides["token_budget"]
         else:
             raw["compression"] = {"strategy": compression, "token_budget": overrides["token_budget"]}
+
+
+_ENV_PATTERN = re.compile(r"\$\{(\w+)\}")
+
+
+def _resolve_secret(value: Any) -> str:
+    """Resolve a config secret, expanding ${ENV_VAR} references from the environment."""
+    text = str(value)
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        resolved = os.environ.get(name)
+        if resolved is None:
+            raise ValueError(f"environment variable {name!r} referenced in config is not set")
+        return resolved
+
+    return _ENV_PATTERN.sub(replace, text)
+
+
+def _build_auth_headers(auth: Any) -> dict[str, str]:
+    """Build HTTP headers for Prometheus authentication from the prometheus.auth config block.
+
+    Supported forms (mutually combinable except bearer/basic):
+      auth:
+        bearer_token: "${PROM_TOKEN}"      # -> Authorization: Bearer <token>
+      auth:
+        basic: {username: u, password: "${PROM_PASS}"}  # -> Authorization: Basic <b64>
+      auth:
+        headers: {X-Scope-OrgID: tenant-a}  # arbitrary extra headers
+    """
+    if not auth:
+        return {}
+    if not isinstance(auth, dict):
+        raise ValueError("prometheus.auth must be a mapping")
+
+    headers: dict[str, str] = {}
+
+    bearer = auth.get("bearer_token") or auth.get("token")
+    basic = auth.get("basic")
+    if bearer and basic:
+        raise ValueError("prometheus.auth cannot set both bearer_token and basic")
+
+    if bearer:
+        headers["Authorization"] = f"Bearer {_resolve_secret(bearer)}"
+    elif basic:
+        if not isinstance(basic, dict):
+            raise ValueError("prometheus.auth.basic must be a mapping with username and password")
+        username = _resolve_secret(basic.get("username", ""))
+        password = _resolve_secret(basic.get("password", ""))
+        token = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+        headers["Authorization"] = f"Basic {token}"
+
+    extra = auth.get("headers")
+    if extra:
+        if not isinstance(extra, dict):
+            raise ValueError("prometheus.auth.headers must be a mapping")
+        for key, value in extra.items():
+            headers[str(key)] = _resolve_secret(value)
+
+    return headers
 
 
 def _parse_compression(raw: Any) -> tuple[str, int | None]:
