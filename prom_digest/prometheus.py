@@ -14,9 +14,15 @@ class PrometheusAPIError(RuntimeError):
 
 
 class PrometheusClient:
-    def __init__(self, base_url: str, timeout_seconds: float = 10.0) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        timeout_seconds: float = 10.0,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.headers = dict(headers or {})
 
     def query_range(self, query: str, start: float, end: float, step: str) -> dict[str, Any]:
         params = urllib.parse.urlencode(
@@ -28,7 +34,7 @@ class PrometheusClient:
             }
         )
         url = f"{self.base_url}/api/v1/query_range?{params}"
-        request = urllib.request.Request(url, headers={"accept": "application/json"})
+        request = urllib.request.Request(url, headers={"accept": "application/json", **self.headers})
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
                 payload = json.loads(response.read().decode("utf-8"))

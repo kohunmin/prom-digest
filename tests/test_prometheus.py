@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from prom_digest.models import QuerySpec
-from prom_digest.prometheus import series_from_query_result
+from prom_digest.prometheus import PrometheusClient, series_from_query_result
 
 
 class PrometheusParsingTest(unittest.TestCase):
@@ -45,6 +45,40 @@ class PrometheusParsingTest(unittest.TestCase):
 
         self.assertEqual(series[0].name, 'up{instance="a"}')
         self.assertEqual(series[1].name, 'up{instance="b"}')
+
+
+class PrometheusClientTest(unittest.TestCase):
+    def test_query_range_sends_auth_headers(self) -> None:
+        import json
+        from unittest import mock
+
+        captured: dict[str, object] = {}
+
+        class FakeResponse:
+            def read(self) -> bytes:
+                return json.dumps(
+                    {"status": "success", "data": {"resultType": "matrix", "result": []}}
+                ).encode("utf-8")
+
+            def __enter__(self) -> "FakeResponse":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        def fake_urlopen(request, timeout):  # type: ignore[no-untyped-def]
+            captured["headers"] = dict(request.headers)
+            return FakeResponse()
+
+        client = PrometheusClient(
+            "http://prom:9090",
+            headers={"Authorization": "Bearer abc"},
+        )
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            client.query_range("up", 1000.0, 2000.0, "1m")
+
+        # urllib capitalizes header keys
+        self.assertEqual(captured["headers"].get("Authorization"), "Bearer abc")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,11 @@ def collect_snapshot(config: RuntimeConfig, now: datetime | None = None) -> dict
         end = end.replace(tzinfo=timezone.utc)
     start = end - parse_duration_timedelta(config.window)
 
-    client = PrometheusClient(config.prometheus_base_url, config.timeout_seconds)
+    client = PrometheusClient(
+        config.prometheus_base_url,
+        config.timeout_seconds,
+        headers=config.prometheus_headers,
+    )
     all_series: list[Series] = []
     for query in config.queries:
         payload = client.query_range(query.promql, start.timestamp(), end.timestamp(), config.step)
